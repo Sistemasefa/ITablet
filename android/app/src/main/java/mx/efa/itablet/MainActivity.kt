@@ -47,6 +47,7 @@ class MainActivity : ComponentActivity() {
     @Volatile private var cancelDownload = false
     private var warehouses by mutableStateOf<List<SapWarehouse>>(emptyList())
     private var sapClient: SapServiceLayerClient? = null
+    private var apiClient: ITabletApiClient? = null
     private var rows by mutableStateOf<List<JSONObject>>(emptyList())
     private var history by mutableStateOf<List<InventoryHeader>>(emptyList())
     private var selectedHistory by mutableStateOf<InventoryHeader?>(null)
@@ -393,17 +394,24 @@ class MainActivity : ComponentActivity() {
         if (busy) return
         val saved = credentials.sap()
         if (saved == null) { screen = "setup"; status = "Configura el acceso SAP"; return }
+        val apiSaved = credentials.api()
         busy = true
-        status = "Consultando almacenes SAP..."
+        status = if (apiSaved != null) "Consultando almacenes ITablet..." else "Consultando almacenes SAP..."
         Thread {
             try {
-                val client = SapServiceLayerClient(context = applicationContext,
-                    allowPinnedExpiredCertificate = saved.pinnedDebugCertificate)
-                client.login(saved.database, saved.user, saved.password)
-                val array = JSONObject(client.getWarehouses()).getJSONArray("value")
+                val client = if (apiSaved == null) SapServiceLayerClient(context = applicationContext,
+                    allowPinnedExpiredCertificate = saved.pinnedDebugCertificate) else null
+                val array = if (apiSaved != null) {
+                    val api = ITabletApiClient(apiSaved.baseUrl, apiSaved.apiKey)
+                    apiClient = api
+                    api.warehouses(saved.database)
+                } else {
+                    client!!.login(saved.database, saved.user, saved.password)
+                    JSONObject(client.getWarehouses()).getJSONArray("value")
+                }
                 val loaded = (0 until array.length()).map {
                     val w = array.getJSONObject(it)
-                    SapWarehouse(w.getString("WarehouseCode"), w.optString("WarehouseName"))
+                    SapWarehouse(w.optString("WarehouseCode", w.optString("code")), w.optString("WarehouseName", w.optString("name")))
                 }
                 sapClient = client
                 runOnUiThread {
@@ -451,26 +459,39 @@ class MainActivity : ComponentActivity() {
         }.start()
     }
     private fun download(warehouse: String) {
-        val client = sapClient ?: run { status = "Conecta SAP para descargar"; return }
+        val saved = credentials.sap() ?: run { status = "Configura la base SAP"; return }
+        val api = apiClient
+        val client = sapClient
+        if (api == null && client == null) { status = "Conecta la API o SAP para descargar"; return }
         val id = active?.id ?: return
         busy = true
         cancelDownload = false
         val started = System.currentTimeMillis()
-        status = "Consultando existencias actuales SAP..."
+        status = if (api != null) "Consultando existencias actuales en API..." else "Consultando existencias actuales SAP..."
         Thread {
             try {
-                val stock = client.downloadWarehouseStock(warehouse) { n ->
-                    runOnUiThread { status = "Artículos PT con existencia: $n" }
+                val items = if (api != null) {
+                    val values = api.stock(saved.database, warehouse)
+                    (0 until values.length()).map { i ->
+                        val row = values.getJSONObject(i)
+                        JSONObject().put("ItemCode", row.optString("itemCode"))
+                            .put("ItemName", row.optString("itemName"))
+                            .put("WarehouseCode", row.optString("warehouseCode"))
+                            .put("BatchNumber", row.optString("batchNumber"))
+                            .put("InStock", row.optDouble("inStock", 0.0))
+                    }
+                } else {
+                    client!!.downloadWarehouseStock(warehouse) { n ->
+                        runOnUiThread { status = "Artículos PT con existencia: $n" }
+                    }.map { JSONObject(it.toString()).put("BatchNumber", "") }
                 }
-                // Etapa 1: una fila por artículo y almacén. El desglose por lote queda pendiente.
-                val items = stock.map { JSONObject(it.toString()).put("BatchNumber", "") }
                 if (cancelDownload) throw InterruptedException("Descarga cancelada")
                 store.saveSnapshot(id, items, started, System.currentTimeMillis())
-                runOnUiThread { refresh(); if (!cancelDownload) status = "Existencias guardadas localmente: ${items.size} artículos (sin desglose por lote)" }
+                runOnUiThread { refresh(); if (!cancelDownload) status = "Existencias y lotes guardados localmente: ${items.size} registros" }
             } catch (e: Exception) {
-                runOnUiThread { status = if (cancelDownload) "Descarga cancelada; inventario pendiente." else "Error SAP: ${e.message?.take(160)}. Inventario pendiente; reintentar conexión." }
+                runOnUiThread { status = if (cancelDownload) "Descarga cancelada; inventario pendiente." else "Error de consulta: ${e.message?.take(160)}. Inventario pendiente; reintentar conexión." }
             } finally {
-                try { client.logout() } catch (_: Exception) {}
+                try { client?.logout() } catch (_: Exception) {}
                 sapClient = null
                 runOnUiThread { busy = false }
             }
