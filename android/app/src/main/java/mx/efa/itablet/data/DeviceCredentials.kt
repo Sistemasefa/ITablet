@@ -12,6 +12,7 @@ import javax.crypto.spec.GCMParameterSpec
 
 /** Device-only encrypted SAP credentials; Microsoft tokens are owned by MSAL. */
 data class SapCredentials(val database: String, val user: String, val password: String, val pinnedDebugCertificate: Boolean)
+data class ApiCredentials(val baseUrl: String, val apiKey: String)
 class DeviceCredentials(context: Context) {
     private val prefs = context.getSharedPreferences("device_setup", Context.MODE_PRIVATE)
     private val alias = "itablet_sap_aes"
@@ -49,6 +50,16 @@ class DeviceCredentials(context: Context) {
         val u = prefs.getString("sap_user", null) ?: return null
         val p = prefs.getString("sap_password", null) ?: return null
         SapCredentials(database, decrypt(u), decrypt(p), prefs.getBoolean("sap_pinned_debug", false))
+    } catch (_: Exception) { null }
+    fun saveApi(baseUrl: String, apiKey: String) {
+        require(baseUrl.startsWith("https://") && apiKey.isNotBlank())
+        prefs.edit().putString("api_url", baseUrl.trim().trimEnd('/'))
+            .putString("api_key", encrypt(apiKey.trim())).apply()
+    }
+    fun api(): ApiCredentials? = try {
+        val url = prefs.getString("api_url", null) ?: return null
+        val key = prefs.getString("api_key", null) ?: return null
+        ApiCredentials(url, decrypt(key))
     } catch (_: Exception) { null }
     var microsoftConfigured: Boolean
         get() = prefs.getBoolean("microsoft_configured", false)

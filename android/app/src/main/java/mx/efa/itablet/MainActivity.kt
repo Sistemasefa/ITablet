@@ -36,6 +36,7 @@ class MainActivity : ComponentActivity() {
     private lateinit var store: InventoryStore
     private lateinit var credentials: DeviceCredentials
     private var sapConfigured by mutableStateOf(false)
+    private var apiConfigured by mutableStateOf(false)
     private var microsoftConfigured by mutableStateOf(false)
     private var active by mutableStateOf<InventoryHeader?>(null)
     private var screen by mutableStateOf("home")
@@ -63,6 +64,7 @@ class MainActivity : ComponentActivity() {
         store = InventoryStore(this)
         credentials = DeviceCredentials(this)
         sapConfigured = credentials.sap() != null
+        apiConfigured = credentials.api() != null
         microsoftConfigured = credentials.microsoftConfigured
         refresh()
         screen = if (active != null) "inventory" else if (sapConfigured && microsoftConfigured) "home" else "setup"
@@ -84,6 +86,8 @@ class MainActivity : ComponentActivity() {
                 var sapUser by remember { mutableStateOf("") }
                 var sapPassword by remember { mutableStateOf("") }
                 var sapDatabase by remember { mutableStateOf("AlimentosEFA") }
+                var apiUrl by remember { mutableStateOf("https://192.168.1.99:5080") }
+                var apiKey by remember { mutableStateOf("") }
                 var trustCertificate by remember { mutableStateOf(false) }
                 var warehouse by remember { mutableStateOf("") }
                 var selectedRow by remember { mutableStateOf<JSONObject?>(null) }
@@ -126,11 +130,17 @@ class MainActivity : ComponentActivity() {
                             Text("Configuración inicial de la tablet", style = MaterialTheme.typography.titleLarge)
                             Text("Primero SAP y Microsoft 365; después, cada inventario solo pide nombre y fotografía.")
                             Text("SAP: ${if (sapConfigured) "Configurado" else "Pendiente"} · Microsoft 365: ${if (microsoftConfigured) "Configurado" else "Pendiente"}")
+                            Text("API ITablet: ${if (apiConfigured) "Configurada" else "Pendiente"}")
                             Text(msalStatus)
                             Button(enabled = msalApp != null, onClick = { signInMicrosoft() }) { Text("Iniciar sesión Microsoft 365") }
                             OutlinedTextField(sapDatabase, { sapDatabase = it }, label = { Text("Base de datos SAP") })
                             OutlinedTextField(sapUser, { sapUser = it }, label = { Text("Usuario SAP") })
                             OutlinedTextField(sapPassword, { sapPassword = it }, label = { Text("Contraseña SAP") }, visualTransformation = PasswordVisualTransformation())
+                            OutlinedTextField(apiUrl, { apiUrl = it }, label = { Text("URL API ITablet") })
+                            OutlinedTextField(apiKey, { apiKey = it }, label = { Text("Clave API ITablet") }, visualTransformation = PasswordVisualTransformation())
+                            Button(enabled = !busy && apiUrl.startsWith("https://") && apiKey.isNotBlank(), onClick = {
+                                credentials.saveApi(apiUrl, apiKey); apiConfigured = true; apiKey = ""
+                            }) { Text("Guardar configuración API") }
                             if ((applicationInfo.flags and android.content.pm.ApplicationInfo.FLAG_DEBUGGABLE) != 0) {
                                 Row { Checkbox(trustCertificate, { trustCertificate = it }); Text("Aceptar certificado SAP vencido (solo pruebas)") }
                             }
