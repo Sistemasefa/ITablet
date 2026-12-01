@@ -57,7 +57,7 @@ sealed class LotRepository(IConfiguration configuration)
     private readonly string server = configuration["SqlServer"] ?? "SVERP";
 
     private SqlConnection Connection(string database) => new(
-        $"Server={server};Database={database};Integrated Security=True;Encrypt=True;TrustServerCertificate=False;Application Name=ITabletLotApi;Connect Timeout=15");
+        $"Server={server};Database={database};Integrated Security=True;Encrypt=True;TrustServerCertificate=True;Application Name=ITabletLotApi;Connect Timeout=15");
 
     private async Task<bool> IsSapDatabaseAsync(string database, CancellationToken cancellationToken)
     {
