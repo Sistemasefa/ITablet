@@ -122,7 +122,7 @@ sealed class LotRepository(IConfiguration configuration)
         await using var reader = await command.ExecuteReaderAsync(cancellationToken);
         var result = new List<object>();
         while (await reader.ReadAsync(cancellationToken))
-            result.Add(new { code = reader.GetString(0), name = reader.GetString(1) });
+            result.Add(new { code = reader.GetString(0), name = reader.IsDBNull(1) ? string.Empty : reader.GetString(1) });
         return result;
     }
 
