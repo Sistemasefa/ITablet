@@ -125,6 +125,7 @@ class MainActivity : ComponentActivity() {
                                     Text("Continuar")
                                 }
                             }
+                            OutlinedButton(onClick = { screen = "setup" }) { Text("Configurar conexiones") }
                             OutlinedButton(onClick = { refresh(); screen = "history" }) { Text("Consulta de inventarios anteriores") }
                         }
                         "setup" -> {
