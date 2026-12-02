@@ -319,6 +319,10 @@ class MainActivity : ComponentActivity() {
                             OutlinedButton(onClick = { screen = "history" }) { Text("Volver al historial") }
                         }
                     }
+                    if (screen == "home") {
+                        Spacer(Modifier.weight(1f, fill = false))
+                        Text("Versión 0.1", style = MaterialTheme.typography.labelSmall)
+                    }
                 }
             }
         }
