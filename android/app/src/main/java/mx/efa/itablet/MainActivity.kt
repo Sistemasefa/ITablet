@@ -7,6 +7,8 @@ import androidx.activity.compose.setContent
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
@@ -104,7 +106,9 @@ class MainActivity : ComponentActivity() {
                         photoPath = file.absolutePath
                     }
                 }
-                Column(Modifier.fillMaxSize().padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Column(Modifier.fillMaxSize().padding(16.dp)
+                    .then(if (screen == "setup") Modifier.verticalScroll(rememberScrollState()) else Modifier),
+                    verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     Text("ITablet · AlimentosEFA", style = MaterialTheme.typography.headlineSmall)
                     if (busy) LinearProgressIndicator(Modifier.fillMaxWidth())
                     if (status.isNotBlank()) Text(status)
@@ -321,7 +325,7 @@ class MainActivity : ComponentActivity() {
                     }
                     if (screen == "home") {
                         Spacer(Modifier.weight(1f, fill = false))
-                        Text("Versión 0.1", style = MaterialTheme.typography.labelSmall)
+                        Text("Versión 0.2", style = MaterialTheme.typography.labelSmall)
                     }
                 }
             }
