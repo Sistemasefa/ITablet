@@ -31,6 +31,7 @@ object InventoryExcel {
 <Default Extension="xml" ContentType="application/xml"/>
 <Override PartName="/xl/workbook.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet.main+xml"/>
 <Override PartName="/xl/worksheets/sheet1.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.worksheet+xml"/>
+<Override PartName="/xl/styles.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.styles+xml"/>
 </Types>""")
             entry("_rels/.rels", """<?xml version="1.0" encoding="UTF-8"?>
 <Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">
@@ -42,18 +43,11 @@ object InventoryExcel {
             entry("xl/_rels/workbook.xml.rels", """<?xml version="1.0" encoding="UTF-8"?>
 <Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">
 <Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/worksheet" Target="worksheets/sheet1.xml"/>
+<Relationship Id="rId2" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/styles" Target="styles.xml"/>
 </Relationships>""")
             val data = mutableListOf<List<Any?>>()
+            val rowStyles = mutableListOf<Int>(0)
             data.add(listOf("Artículo", "Lote", "Descripción", "Almacén", "Cantidad SAP (kg)", "Cantidad contada (kg)", "Piezas", "Diferencia (kg)", "Estado"))
-            rows.groupBy { it.optString("ItemCode") }.forEach { (item, group) ->
-                val sap = group.sumOf { it.optDouble("InStock") }
-                val countedRows = group.filter { it.has("CountedQty") }
-                val qty = countedRows.takeIf { it.size == group.size }?.sumOf { it.optDouble("CountedQty") }
-                val pieces = countedRows.takeIf { it.size == group.size }?.sumOf { it.optDouble("Pieces") }
-                data.add(listOf(item, "TOTAL", group.first().optString("ItemName"), inv.warehouse, sap, qty, pieces,
-                    qty?.minus(sap), if (qty == null) "Sin contar" else "Consolidado"))
-            }
-            data.add(listOf("DETALLE DE LOTES", null, null, null, null, null, null, null, null))
             rows.forEach { row ->
                 val counted = row.has("CountedQty")
                 val sap = row.optDouble("InStock")
@@ -61,6 +55,13 @@ object InventoryExcel {
                 data.add(listOf(row.optString("ItemCode"), row.optString("BatchNumber"), row.optString("ItemName"), inv.warehouse,
                     sap, qty, if (counted && row.has("Pieces")) row.getDouble("Pieces") else null,
                     if (qty != null) qty - sap else null, if (counted) "Contado" else "Sin contar"))
+                rowStyles.add(when {
+                    sap == 0.0 && counted -> 5
+                    qty == null || sap == 0.0 -> 0
+                    qty / sap < 0.99 -> 3
+                    qty / sap > 1.01 -> 4
+                    else -> 2
+                })
             }
             val sheet = buildString {
                 append("""<?xml version="1.0" encoding="UTF-8" standalone="yes"?><worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main"><sheetData>""")
@@ -69,8 +70,9 @@ object InventoryExcel {
                     cells.forEachIndexed { col, cell ->
                         if (cell != null) {
                             val address = "${('A'.code + col).toChar()}${index + 1}"
-                            if (cell is Number) append("<c r=\"$address\"><v>${cell}</v></c>")
-                            else append("<c r=\"$address\" t=\"inlineStr\"><is><t>").append(xml(cell.toString())).append("</t></is></c>")
+                            val style = rowStyles[index]
+                            if (cell is Number) append("<c r=\"$address\" s=\"$style\"><v>${cell}</v></c>")
+                            else append("<c r=\"$address\" s=\"$style\" t=\"inlineStr\"><is><t>").append(xml(cell.toString())).append("</t></is></c>")
                         }
                     }
                     append("</row>")
@@ -78,6 +80,7 @@ object InventoryExcel {
                 append("</sheetData></worksheet>")
             }
             entry("xl/worksheets/sheet1.xml", sheet)
+            entry("xl/styles.xml", """<?xml version="1.0" encoding="UTF-8"?><styleSheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main"><fonts count="1"><font><sz val="11"/><name val="Calibri"/></font></fonts><fills count="6"><fill><patternFill patternType="none"/></fill><fill><patternFill patternType="gray125"/></fill><fill><patternFill patternType="solid"><fgColor rgb="FFC8E6C9"/></patternFill></fill><fill><patternFill patternType="solid"><fgColor rgb="FFFFCDD2"/></patternFill></fill><fill><patternFill patternType="solid"><fgColor rgb="FFBBDEFB"/></patternFill></fill><fill><patternFill patternType="solid"><fgColor rgb="FFFFF59D"/></patternFill></fill></fills><cellXfs count="6"><xf/><xf fillId="1" applyFill="1"/><xf fillId="2" applyFill="1"/><xf fillId="3" applyFill="1"/><xf fillId="4" applyFill="1"/><xf fillId="5" applyFill="1"/></cellXfs></styleSheet>""")
         }
         return output.toByteArray()
     }

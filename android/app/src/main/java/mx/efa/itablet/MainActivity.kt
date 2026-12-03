@@ -387,7 +387,7 @@ class MainActivity : ComponentActivity() {
                     }
                     if (screen == "home") {
                         Spacer(Modifier.weight(1f, fill = false))
-                        Text("Versión 0.3", style = MaterialTheme.typography.labelSmall)
+                        Text("Versión 0.4", style = MaterialTheme.typography.labelSmall)
                     }
                 }
             }
