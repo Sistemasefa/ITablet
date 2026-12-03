@@ -12,7 +12,9 @@ data class InventoryHeader(
     val status: String, val queryStartedAt: Long?, val queryFinishedAt: Long?
 )
 
-class InventoryStore(context: Context) : SQLiteOpenHelper(context, "itablet_inventory.db", null, 1) {
+data class RecountEntry(val id: Long, val quantity: Double, val pieces: Double, val createdAt: Long)
+
+class InventoryStore(context: Context) : SQLiteOpenHelper(context, "itablet_inventory.db", null, 2) {
     override fun onCreate(db: SQLiteDatabase) {
         db.execSQL("""CREATE TABLE inventories(
             id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -27,10 +29,18 @@ class InventoryStore(context: Context) : SQLiteOpenHelper(context, "itablet_inve
             counted_qty REAL, pieces REAL, counted_at INTEGER,
             PRIMARY KEY(inventory_id,item_code,batch),
             FOREIGN KEY(inventory_id) REFERENCES inventories(id))""")
+        db.execSQL("""CREATE TABLE recount_history(
+            id INTEGER PRIMARY KEY AUTOINCREMENT, inventory_id INTEGER NOT NULL,
+            item_code TEXT NOT NULL, batch TEXT NOT NULL, quantity REAL NOT NULL,
+            pieces REAL NOT NULL, created_at INTEGER NOT NULL,
+            FOREIGN KEY(inventory_id) REFERENCES inventories(id))""")
         db.execSQL("CREATE UNIQUE INDEX one_active_inventory ON inventories(status) WHERE status='ACTIVE'")
     }
     override fun onUpgrade(db: SQLiteDatabase, oldVersion: Int, newVersion: Int) {
-        throw IllegalStateException("Se requiere una migración explícita de datos")
+        if (oldVersion < 2) db.execSQL("""CREATE TABLE IF NOT EXISTS recount_history(
+            id INTEGER PRIMARY KEY AUTOINCREMENT, inventory_id INTEGER NOT NULL,
+            item_code TEXT NOT NULL, batch TEXT NOT NULL, quantity REAL NOT NULL,
+            pieces REAL NOT NULL, created_at INTEGER NOT NULL)""")
     }
     private fun header(c: android.database.Cursor): InventoryHeader = InventoryHeader(
         c.getLong(c.getColumnIndexOrThrow("id")),
@@ -97,12 +107,52 @@ class InventoryStore(context: Context) : SQLiteOpenHelper(context, "itablet_inve
         db.beginTransaction()
         try {
             check(active()?.id == id) { "Inventario no activo" }
+            val existing = db.rawQuery("SELECT counted_qty FROM stock WHERE inventory_id=? AND item_code=? AND batch=?", arrayOf(id.toString(), itemCode, batch)).use { c ->
+                c.moveToFirst() && !c.isNull(0)
+            }
+            check(!existing) { "Este lote ya tiene un reconteo; use una suma adicional" }
             val values = android.content.ContentValues().apply {
                 put("counted_qty", quantity); put("pieces", pieces); put("counted_at", now)
             }
             check(db.update("stock", values, "inventory_id=? AND item_code=? AND batch=?",
                 arrayOf(id.toString(), itemCode, batch)) == 1) { "Lote no encontrado" }
+            db.execSQL("INSERT INTO recount_history(inventory_id,item_code,batch,quantity,pieces,created_at) VALUES(?,?,?,?,?,?)",
+                arrayOf(id, itemCode, batch, quantity, pieces, now))
             db.execSQL("UPDATE inventories SET updated_at=? WHERE id=?", arrayOf(now,id))
+            db.setTransactionSuccessful()
+        } finally { db.endTransaction() }
+    }
+    fun recountHistory(id: Long, itemCode: String, batch: String): List<RecountEntry> = readableDatabase.rawQuery(
+        "SELECT id,quantity,pieces,created_at FROM recount_history WHERE inventory_id=? AND item_code=? AND batch=? ORDER BY id",
+        arrayOf(id.toString(), itemCode, batch)
+    ).use { c -> buildList { while (c.moveToNext()) add(RecountEntry(c.getLong(0), c.getDouble(1), c.getDouble(2), c.getLong(3))) } }
+
+    fun addCount(id: Long, itemCode: String, batch: String, quantity: Double, pieces: Double) {
+        require(quantity.isFinite() && pieces.isFinite() && quantity >= 0 && pieces >= 0)
+        val now = System.currentTimeMillis(); val db = writableDatabase
+        db.beginTransaction()
+        try {
+            check(active()?.id == id) { "Inventario no activo" }
+            db.execSQL("UPDATE stock SET counted_qty=COALESCE(counted_qty,0)+?, pieces=COALESCE(pieces,0)+?, counted_at=? WHERE inventory_id=? AND item_code=? AND batch=?",
+                arrayOf(quantity, pieces, now, id, itemCode, batch))
+            db.execSQL("INSERT INTO recount_history(inventory_id,item_code,batch,quantity,pieces,created_at) VALUES(?,?,?,?,?,?)", arrayOf(id,itemCode,batch,quantity,pieces,now))
+            db.execSQL("UPDATE inventories SET updated_at=? WHERE id=?", arrayOf(now,id)); db.setTransactionSuccessful()
+        } finally { db.endTransaction() }
+    }
+
+    fun deleteRecount(id: Long, itemCode: String, batch: String, recountId: Long) {
+        val db = writableDatabase; db.beginTransaction()
+        try {
+            val values = db.rawQuery("SELECT quantity,pieces FROM recount_history WHERE id=? AND inventory_id=? AND item_code=? AND batch=?", arrayOf(recountId.toString(),id.toString(),itemCode,batch)).use { c ->
+                check(c.moveToFirst()) { "Conteo no encontrado" }; c.getDouble(0) to c.getDouble(1)
+            }
+            db.delete("recount_history", "id=?", arrayOf(recountId.toString()))
+            val remaining = db.rawQuery("SELECT COUNT(*) FROM recount_history WHERE inventory_id=? AND item_code=? AND batch=?", arrayOf(id.toString(),itemCode,batch)).use { c -> c.moveToFirst(); c.getInt(0) }
+            if (remaining == 0) {
+                db.execSQL("UPDATE stock SET counted_qty=NULL, pieces=NULL, counted_at=NULL WHERE inventory_id=? AND item_code=? AND batch=?", arrayOf(id,itemCode,batch))
+            } else {
+                db.execSQL("UPDATE stock SET counted_qty=COALESCE(counted_qty,0)-?, pieces=COALESCE(pieces,0)-?, counted_at=? WHERE inventory_id=? AND item_code=? AND batch=?", arrayOf(values.first,values.second,System.currentTimeMillis(),id,itemCode,batch))
+            }
             db.setTransactionSuccessful()
         } finally { db.endTransaction() }
     }

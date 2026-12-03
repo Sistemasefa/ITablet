@@ -115,6 +115,9 @@ class MainActivity : ComponentActivity() {
                 var confirmIncompleteFinish by remember { mutableStateOf(false) }
                 var qty by remember { mutableStateOf("") }
                 var pieces by remember { mutableStateOf("") }
+                var recountHistory by remember { mutableStateOf<List<RecountEntry>>(emptyList()) }
+                var confirmDeleteRecount by remember { mutableStateOf<RecountEntry?>(null) }
+                var addingAdditional by remember { mutableStateOf(false) }
                 val camera = rememberLauncherForActivityResult(ActivityResultContracts.TakePicturePreview()) { bitmap: Bitmap? ->
                     if (bitmap != null) {
                         val file = File(filesDir, "responsible_${System.currentTimeMillis()}.jpg")
@@ -296,6 +299,7 @@ class MainActivity : ComponentActivity() {
                                             selectedRow = lot
                                             qty = if (lot.has("CountedQty")) lot.getDouble("CountedQty").toString() else ""
                                             pieces = if (lot.has("Pieces")) lot.getDouble("Pieces").toString() else ""
+                                            recountHistory = store.recountHistory(inv.id, lot.getString("ItemCode"), lot.getString("BatchNumber"))
                                         }.padding(8.dp)) {
                                             Text("Lote: ${lot.optString("BatchNumber").ifBlank { "Sin lote" }}")
                                             Text("SAP: ${lot.optDouble("InStock")} kg")
@@ -333,16 +337,45 @@ class MainActivity : ComponentActivity() {
                                     OutlinedButton(onClick = { selectedArticleCode = null }) { Text("Volver a artículos") }
                                 } else {
                                     val row = selectedRow!!
+                                    val alreadyCounted = row.has("CountedQty")
                                     Text("Recontar ${row.optString("ItemCode")}")
-                                    OutlinedTextField(qty, { if (it.isEmpty() || it.matches(Regex("""[0-9]*(?:[.,][0-9]*)?"""))) qty = it }, label = { Text("Cantidad (kg)") }, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal), singleLine = true)
-                                    OutlinedTextField(pieces, { if (it.isEmpty() || it.all(Char::isDigit)) pieces = it }, label = { Text("Piezas") }, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number), singleLine = true)
-                                    Button(enabled = qty.replace(",", ".").toDoubleOrNull()?.let { it.isFinite() && it >= 0 } == true && pieces.toDoubleOrNull()?.let { it.isFinite() && it >= 0 } == true,
-                                        onClick = {
-                                            try {
-                                                store.count(inv.id, row.getString("ItemCode"), row.getString("BatchNumber"), qty.replace(",", ".").toDouble(), pieces.toDouble())
-                                                selectedRow = null; refresh()
-                                            } catch (e: Exception) { status = "Error al guardar: ${e.message}" }
-                                        }) { Text("Contado") }
+                                    if (alreadyCounted) {
+                                        OutlinedTextField(qty, {}, label = { Text("Total acumulado (kg)") }, readOnly = true, enabled = false, singleLine = true)
+                                        OutlinedTextField(pieces, {}, label = { Text("Piezas acumuladas") }, readOnly = true, enabled = false, singleLine = true)
+                                        Text("Historial de conteos", style = MaterialTheme.typography.titleMedium)
+                                        LazyColumn(Modifier.fillMaxWidth().heightIn(max = 220.dp)) {
+                                            items(recountHistory, key = { it.id }) { entry ->
+                                                Row(Modifier.fillMaxWidth().padding(vertical = 4.dp), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
+                                                    Text("${entry.quantity} kg - ${entry.pieces} PZ", Modifier.weight(1f))
+                                                    Button(onClick = { confirmDeleteRecount = entry }, colors = ButtonDefaults.buttonColors(containerColor = Color(0xFFE53935), contentColor = Color.White), contentPadding = PaddingValues(horizontal = 12.dp, vertical = 4.dp)) { Text("X") }
+                                                }
+                                                HorizontalDivider()
+                                            }
+                                        }
+                                        Button(onClick = { qty = ""; pieces = ""; addingAdditional = true }) { Text("+") }
+                                    } else {
+                                        OutlinedTextField(qty, { if (it.isEmpty() || it.matches(Regex("""[0-9]*(?:[.,][0-9]*)?"""))) qty = it }, label = { Text("Cantidad (kg)") }, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal), singleLine = true)
+                                        OutlinedTextField(pieces, { if (it.isEmpty() || it.all(Char::isDigit)) pieces = it }, label = { Text("Piezas") }, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number), singleLine = true)
+                                        Button(enabled = qty.replace(",", ".").toDoubleOrNull()?.let { it.isFinite() && it >= 0 } == true && pieces.toDoubleOrNull()?.let { it.isFinite() && it >= 0 } == true,
+                                            onClick = {
+                                                try {
+                                                    store.count(inv.id, row.getString("ItemCode"), row.getString("BatchNumber"), qty.replace(",", ".").toDouble(), pieces.toDouble())
+                                                    selectedRow = null; refresh()
+                                                } catch (e: Exception) { status = "Error al guardar: ${e.message}" }
+                                            }) { Text("Contado") }
+                                    }
+                                    if (addingAdditional) {
+                                        AlertDialog(onDismissRequest = { addingAdditional = false }, title = { Text("Sumar conteo") }, text = {
+                                            Column { OutlinedTextField(qty, { if (it.isEmpty() || it.matches(Regex("""[0-9]*(?:[.,][0-9]*)?"""))) qty = it }, label = { Text("Kilos adicionales") }); OutlinedTextField(pieces, { if (it.isEmpty() || it.all(Char::isDigit)) pieces = it }, label = { Text("Piezas adicionales") }) }
+                                        }, confirmButton = { TextButton(onClick = {
+                                            val q = qty.replace(",", ".").toDoubleOrNull(); val p = pieces.toDoubleOrNull()
+                                            if (q != null && p != null && q >= 0 && p >= 0) { store.addCount(inv.id, row.getString("ItemCode"), row.getString("BatchNumber"), q, p); addingAdditional = false; selectedRow = null; qty = ""; pieces = ""; refresh() }
+                                        }) { Text("Guardar") } }, dismissButton = { TextButton(onClick = { addingAdditional = false }) { Text("Cancelar") } })
+                                    }
+                                    if (confirmDeleteRecount != null) {
+                                        val entry = confirmDeleteRecount!!
+                                        AlertDialog(onDismissRequest = { confirmDeleteRecount = null }, title = { Text("Eliminar conteo") }, text = { Text("¿Está seguro de eliminar ${entry.quantity} kg - ${entry.pieces} PZ?") }, confirmButton = { TextButton(onClick = { store.deleteRecount(inv.id, row.getString("ItemCode"), row.getString("BatchNumber"), entry.id); confirmDeleteRecount = null; selectedRow = null; refresh() }) { Text("Sí, eliminar") } }, dismissButton = { TextButton(onClick = { confirmDeleteRecount = null }) { Text("Cancelar") } })
+                                    }
                                     OutlinedButton(onClick = { selectedRow = null }) { Text("Cancelar") }
                                 }
                             }
