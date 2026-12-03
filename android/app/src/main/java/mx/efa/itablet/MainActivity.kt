@@ -225,7 +225,8 @@ class MainActivity : ComponentActivity() {
                                                 pieces = if (row.has("Pieces")) row.getDouble("Pieces").toString() else ""
                                             }.padding(8.dp)) {
                                                 Text("${row.optString("ItemCode")} · ${row.optString("ItemName")}")
-                                                Text("SAP: ${row.optDouble("InStock")} · Sin desglose por lote")
+                                                val batch = row.optString("BatchNumber")
+                                                Text("SAP: ${row.optDouble("InStock")} · ${if (batch.isBlank()) "Sin lote" else "Lote: $batch"}")
                                                 Text(if (row.has("CountedQty")) "Contado: ${row.optDouble("CountedQty")} · Piezas: ${row.optDouble("Pieces")}" else "Recontar")
                                                 HorizontalDivider()
                                             }
