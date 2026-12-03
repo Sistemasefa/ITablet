@@ -30,7 +30,10 @@ class ITabletApiClient(
             }
         }
         val ssl = SSLContext.getInstance("TLS").apply { init(null, arrayOf(trust), SecureRandom()) }
-        return http.newBuilder().sslSocketFactory(ssl.socketFactory, trust).build()
+        return http.newBuilder().sslSocketFactory(ssl.socketFactory, trust)
+            // Solo debug y solo con el certificado fijado arriba; el certificado local dice CN=localhost.
+            .hostnameVerifier { hostname -> hostname == "192.168.1.99" }
+            .build()
     }
     companion object { private const val API_CERT_SHA256 = "587ef8ceddb1d5e5b32b9a126dd2eb7eb5acc2c0f42b337f75a6a8b66b9dd705" }
     private fun get(path: String): JSONArray {
