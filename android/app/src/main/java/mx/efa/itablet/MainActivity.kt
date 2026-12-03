@@ -291,7 +291,7 @@ class MainActivity : ComponentActivity() {
                                     val articleRows = rows.filter { it.optString("ItemCode") == selectedArticleCode }
                                     Text("Lotes de $selectedArticleCode", style = MaterialTheme.typography.titleLarge)
                                     articleRows.forEach { lot ->
-                                        Column(Modifier.fillMaxWidth().background(inventoryColor(lot.optDouble("InStock"), lot.optDouble("CountedQty").takeIf { lot.has("CountedQty") }, lot.optDouble("InStock") == 0.0)).clickable {
+                                        Column(Modifier.fillMaxWidth().background(inventoryColor(lot.optDouble("InStock"), lot.optDouble("CountedQty").takeIf { lot.has("CountedQty") }, lot.optDouble("InStock") == 0.0) ?: Color.Transparent).clickable {
                                             selectedRow = lot
                                             qty = if (lot.has("CountedQty")) lot.getDouble("CountedQty").toString() else ""
                                             pieces = if (lot.has("Pieces")) lot.getDouble("Pieces").toString() else ""
