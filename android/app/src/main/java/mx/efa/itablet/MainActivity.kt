@@ -290,7 +290,8 @@ class MainActivity : ComponentActivity() {
                                 } else if (selectedArticleCode != null && selectedRow == null) {
                                     val articleRows = rows.filter { it.optString("ItemCode") == selectedArticleCode }
                                     Text("Lotes de $selectedArticleCode", style = MaterialTheme.typography.titleLarge)
-                                    articleRows.forEach { lot ->
+                                    LazyColumn(Modifier.weight(1f)) {
+                                        items(articleRows, key = { it.getString("BatchNumber") }) { lot ->
                                         Column(Modifier.fillMaxWidth().background(inventoryColor(lot.optDouble("InStock"), lot.optDouble("CountedQty").takeIf { lot.has("CountedQty") }, lot.optDouble("InStock") == 0.0) ?: Color.Transparent).clickable {
                                             selectedRow = lot
                                             qty = if (lot.has("CountedQty")) lot.getDouble("CountedQty").toString() else ""
@@ -300,6 +301,7 @@ class MainActivity : ComponentActivity() {
                                             Text("SAP: ${lot.optDouble("InStock")} kg")
                                             Text(if (lot.has("CountedQty")) "Contado: ${lot.optDouble("CountedQty")} kg · Piezas: ${lot.optDouble("Pieces")}" else "Recontar lote")
                                             HorizontalDivider()
+                                        }
                                         }
                                     }
                                     Button(onClick = { addingLot = true }) { Text("Agregar lote encontrado") }
