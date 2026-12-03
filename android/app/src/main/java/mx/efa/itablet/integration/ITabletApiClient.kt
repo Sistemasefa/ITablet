@@ -19,7 +19,7 @@ class ITabletApiClient(
 ) {
     private val client = if (allowPinnedDebugCertificate) pinnedClient() else http
     private fun pinnedClient(): OkHttpClient {
-        require(BuildConfig.DEBUG && baseUrl == "https://192.168.1.99:5080")
+        require(baseUrl == "https://192.168.1.99:5080")
         val trust = object : X509TrustManager {
             override fun getAcceptedIssuers(): Array<X509Certificate> = emptyArray()
             override fun checkClientTrusted(chain: Array<X509Certificate>, authType: String) = Unit

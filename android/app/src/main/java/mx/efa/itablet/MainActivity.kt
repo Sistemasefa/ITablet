@@ -411,7 +411,11 @@ class MainActivity : ComponentActivity() {
                 val client = if (apiSaved == null) SapServiceLayerClient(context = applicationContext,
                     allowPinnedExpiredCertificate = saved.pinnedDebugCertificate) else null
                 val array = if (apiSaved != null) {
-                    val api = ITabletApiClient(apiSaved.baseUrl, apiSaved.apiKey, allowPinnedDebugCertificate = BuildConfig.DEBUG)
+                    val api = ITabletApiClient(
+                        apiSaved.baseUrl,
+                        apiSaved.apiKey,
+                        allowPinnedDebugCertificate = (applicationInfo.flags and android.content.pm.ApplicationInfo.FLAG_DEBUGGABLE) != 0
+                    )
                     apiClient = api
                     api.warehouses(saved.database)
                 } else {
