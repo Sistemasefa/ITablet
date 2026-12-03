@@ -106,6 +106,20 @@ class InventoryStore(context: Context) : SQLiteOpenHelper(context, "itablet_inve
             db.setTransactionSuccessful()
         } finally { db.endTransaction() }
     }
+    fun addManualLot(id: Long, itemCode: String, itemName: String, batch: String, quantity: Double, pieces: Double) {
+        require(batch.isNotBlank() && quantity >= 0 && pieces >= 0)
+        val db = writableDatabase
+        db.beginTransaction()
+        try {
+            val values = android.content.ContentValues().apply {
+                put("inventory_id", id); put("item_code", itemCode); put("item_name", itemName)
+                put("batch", batch.trim()); put("sap_qty", 0.0); put("counted_qty", quantity)
+                put("pieces", pieces); put("counted_at", System.currentTimeMillis())
+            }
+            db.insertOrThrow("stock", null, values)
+            db.setTransactionSuccessful()
+        } finally { db.endTransaction() }
+    }
     fun rows(id: Long): List<JSONObject> = readableDatabase.rawQuery(
         "SELECT * FROM stock WHERE inventory_id=? ORDER BY item_code,batch", arrayOf(id.toString())
     ).use { c -> buildList {

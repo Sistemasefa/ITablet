@@ -44,12 +44,21 @@ object InventoryExcel {
 <Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/worksheet" Target="worksheets/sheet1.xml"/>
 </Relationships>""")
             val data = mutableListOf<List<Any?>>()
-            data.add(listOf("Artículo", "Descripción", "Almacén", "Cantidad SAP (kg)", "Cantidad contada (kg)", "Piezas", "Diferencia (kg)", "Estado"))
+            data.add(listOf("Artículo", "Lote", "Descripción", "Almacén", "Cantidad SAP (kg)", "Cantidad contada (kg)", "Piezas", "Diferencia (kg)", "Estado"))
+            rows.groupBy { it.optString("ItemCode") }.forEach { (item, group) ->
+                val sap = group.sumOf { it.optDouble("InStock") }
+                val countedRows = group.filter { it.has("CountedQty") }
+                val qty = countedRows.takeIf { it.size == group.size }?.sumOf { it.optDouble("CountedQty") }
+                val pieces = countedRows.takeIf { it.size == group.size }?.sumOf { it.optDouble("Pieces") }
+                data.add(listOf(item, "TOTAL", group.first().optString("ItemName"), inv.warehouse, sap, qty, pieces,
+                    qty?.minus(sap), if (qty == null) "Sin contar" else "Consolidado"))
+            }
+            data.add(listOf("DETALLE DE LOTES", null, null, null, null, null, null, null, null))
             rows.forEach { row ->
                 val counted = row.has("CountedQty")
                 val sap = row.optDouble("InStock")
                 val qty = if (counted) row.getDouble("CountedQty") else null
-                data.add(listOf(row.optString("ItemCode"), row.optString("ItemName"), inv.warehouse,
+                data.add(listOf(row.optString("ItemCode"), row.optString("BatchNumber"), row.optString("ItemName"), inv.warehouse,
                     sap, qty, if (counted && row.has("Pieces")) row.getDouble("Pieces") else null,
                     if (qty != null) qty - sap else null, if (counted) "Contado" else "Sin contar"))
             }

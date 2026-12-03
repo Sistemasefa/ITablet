@@ -15,6 +15,8 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
+import androidx.compose.foundation.background
 import androidx.compose.foundation.Image
 import androidx.compose.ui.graphics.asImageBitmap
 import android.graphics.BitmapFactory
@@ -33,6 +35,17 @@ import java.util.Date
 import java.util.Locale
 
 data class SapWarehouse(val code: String, val description: String)
+
+fun inventoryColor(sap: Double, counted: Double?, manual: Boolean = false): Color? {
+    if (manual) return Color(0xFFFFF59D)
+    if (counted == null || sap <= 0.0) return null
+    val ratio = counted / sap
+    return when {
+        ratio < 0.99 -> Color(0xFFFFCDD2)
+        ratio > 1.01 -> Color(0xFFBBDEFB)
+        else -> Color(0xFFC8E6C9)
+    }
+}
 
 class MainActivity : ComponentActivity() {
     private lateinit var store: InventoryStore
@@ -94,6 +107,9 @@ class MainActivity : ComponentActivity() {
                 var trustCertificate by remember { mutableStateOf(false) }
                 var warehouse by remember { mutableStateOf("") }
                 var selectedRow by remember { mutableStateOf<JSONObject?>(null) }
+                var selectedArticleCode by remember { mutableStateOf<String?>(null) }
+                var addingLot by remember { mutableStateOf(false) }
+                var newBatch by remember { mutableStateOf("") }
                 var showArticleSearch by remember { mutableStateOf(false) }
                 var articleSearch by remember { mutableStateOf("") }
                 var confirmIncompleteFinish by remember { mutableStateOf(false) }
@@ -129,7 +145,6 @@ class MainActivity : ComponentActivity() {
                                     Text("Continuar")
                                 }
                             }
-                            OutlinedButton(onClick = { screen = "setup" }) { Text("Configurar conexiones") }
                             OutlinedButton(onClick = { refresh(); screen = "history" }) { Text("Consulta de inventarios anteriores") }
                         }
                         "setup" -> {
@@ -196,7 +211,7 @@ class MainActivity : ComponentActivity() {
                                     Text("Aún no hay existencias guardadas.")
                                     Button(enabled = !busy, onClick = { loadWarehouses() }) { Text("Conectar SAP") }
                                 }
-                                if (selectedRow == null) {
+                                if (selectedRow == null && selectedArticleCode == null) {
                                     OutlinedButton(onClick = {
                                         showArticleSearch = !showArticleSearch
                                         if (!showArticleSearch) articleSearch = ""
@@ -217,17 +232,19 @@ class MainActivity : ComponentActivity() {
                                         Text("Coincidencias: ${filteredRows.size}")
                                         if (filteredRows.isEmpty()) Text("No se encontraron artículos con esa clave.")
                                     }
+                                    val groupedRows = filteredRows.groupBy { it.optString("ItemCode") }.values.toList()
                                     LazyColumn(Modifier.weight(1f)) {
-                                        items(filteredRows, key = { it.getString("ItemCode") + "|" + it.getString("BatchNumber") }) { row ->
-                                            Column(Modifier.fillMaxWidth().clickable {
-                                                selectedRow = row
-                                                qty = if (row.has("CountedQty")) row.getDouble("CountedQty").toString() else ""
-                                                pieces = if (row.has("Pieces")) row.getDouble("Pieces").toString() else ""
+                                        items(groupedRows, key = { it.first().getString("ItemCode") }) { group ->
+                                            val row = group.first()
+                                            val sapTotal = group.sumOf { it.optDouble("InStock", 0.0) }
+                                            val countedRows = group.filter { it.has("CountedQty") }
+                                            val countedTotal = countedRows.sumOf { it.optDouble("CountedQty", 0.0) }
+                                            Column(Modifier.fillMaxWidth().background(inventoryColor(sapTotal, countedTotal.takeIf { countedRows.size == group.size }) ?: Color.Transparent).clickable {
+                                                selectedArticleCode = row.optString("ItemCode")
                                             }.padding(8.dp)) {
                                                 Text("${row.optString("ItemCode")} · ${row.optString("ItemName")}")
-                                                val batch = row.optString("BatchNumber")
-                                                Text("SAP: ${row.optDouble("InStock")} · ${if (batch.isBlank()) "Sin lote" else "Lote: $batch"}")
-                                                Text(if (row.has("CountedQty")) "Contado: ${row.optDouble("CountedQty")} · Piezas: ${row.optDouble("Pieces")}" else "Recontar")
+                                                Text("SAP total: $sapTotal kg")
+                                                Text(if (countedRows.size == group.size) "Contado total: $countedTotal kg" else "Pendiente de reconteo (${countedRows.size}/${group.size} lotes)")
                                                 HorizontalDivider()
                                             }
                                         }
@@ -270,6 +287,48 @@ class MainActivity : ComponentActivity() {
                                         )
                                     }
                                     OutlinedButton(onClick = { screen = "home" }) { Text("Guardar y salir") }
+                                } else if (selectedArticleCode != null && selectedRow == null) {
+                                    val articleRows = rows.filter { it.optString("ItemCode") == selectedArticleCode }
+                                    Text("Lotes de $selectedArticleCode", style = MaterialTheme.typography.titleLarge)
+                                    articleRows.forEach { lot ->
+                                        Column(Modifier.fillMaxWidth().background(inventoryColor(lot.optDouble("InStock"), lot.optDouble("CountedQty").takeIf { lot.has("CountedQty") }, lot.optDouble("InStock") == 0.0)).clickable {
+                                            selectedRow = lot
+                                            qty = if (lot.has("CountedQty")) lot.getDouble("CountedQty").toString() else ""
+                                            pieces = if (lot.has("Pieces")) lot.getDouble("Pieces").toString() else ""
+                                        }.padding(8.dp)) {
+                                            Text("Lote: ${lot.optString("BatchNumber").ifBlank { "Sin lote" }}")
+                                            Text("SAP: ${lot.optDouble("InStock")} kg")
+                                            Text(if (lot.has("CountedQty")) "Contado: ${lot.optDouble("CountedQty")} kg · Piezas: ${lot.optDouble("Pieces")}" else "Recontar lote")
+                                            HorizontalDivider()
+                                        }
+                                    }
+                                    Button(onClick = { addingLot = true }) { Text("Agregar lote encontrado") }
+                                    if (addingLot) {
+                                        AlertDialog(
+                                            onDismissRequest = { addingLot = false },
+                                            title = { Text("Agregar lote encontrado") },
+                                            text = {
+                                                Column {
+                                                    OutlinedTextField(newBatch, { newBatch = it }, label = { Text("Número de lote") })
+                                                    OutlinedTextField(qty, { qty = it }, label = { Text("Kilos contados") })
+                                                    OutlinedTextField(pieces, { pieces = it }, label = { Text("Piezas contadas") })
+                                                }
+                                            },
+                                            confirmButton = {
+                                                TextButton(onClick = {
+                                                    val q = qty.replace(",", ".").toDoubleOrNull()
+                                                    val p = pieces.toDoubleOrNull()
+                                                    if (newBatch.isNotBlank() && q != null && p != null && q >= 0 && p >= 0) {
+                                                        val source = articleRows.first()
+                                                        store.addManualLot(inv.id, source.getString("ItemCode"), source.optString("ItemName"), newBatch, q, p)
+                                                        refresh(); newBatch = ""; qty = ""; pieces = ""; addingLot = false
+                                                    }
+                                                }) { Text("Guardar") }
+                                            },
+                                            dismissButton = { TextButton(onClick = { addingLot = false }) { Text("Cancelar") } }
+                                        )
+                                    }
+                                    OutlinedButton(onClick = { selectedArticleCode = null }) { Text("Volver a artículos") }
                                 } else {
                                     val row = selectedRow!!
                                     Text("Recontar ${row.optString("ItemCode")}")
@@ -326,7 +385,7 @@ class MainActivity : ComponentActivity() {
                     }
                     if (screen == "home") {
                         Spacer(Modifier.weight(1f, fill = false))
-                        Text("Versión 0.2", style = MaterialTheme.typography.labelSmall)
+                        Text("Versión 0.3", style = MaterialTheme.typography.labelSmall)
                     }
                 }
             }
